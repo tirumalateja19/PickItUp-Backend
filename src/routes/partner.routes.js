@@ -1,12 +1,12 @@
 import { Router } from "express";
 import Partner from "../model/Partner.model.js";
 import bcrypt from "bcrypt";
-import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
 import { Job } from "../model/Job.model.js";
 import userAuth from "../middleware/auth.middleware.js";
 import verifyPartnerAccess from "../middleware/verifyPartnerAccess.middleware.js";
 import { JobItem } from "../model/JobItem.model.js";
+import { setAuthCookie, publicUser } from "../utils/authCookie.js";
 
 const partnerRouter = Router();
 
@@ -26,24 +26,11 @@ partnerRouter.post("/api/partner/login", async (req, res) => {
       return res.status(401).send("Invalid credentials");
     }
 
-    const token = jwt.sign(
-      { id: user._id, userName: user.userName, role: "partner" },
-      process.env.JWT_SECRET,
-      { expiresIn: "1d" },
-    );
-
-    const isProduction = process.env.NODE_ENV === "production";
-
-    res.cookie("token", token, {
-      httpOnly: true,
-      secure: isProduction,
-      sameSite: isProduction ? "none" : "lax",
-      maxAge: 24 * 60 * 60 * 1000, // 1 day in ms
-    });
+    setAuthCookie(res, user, "partner");
 
     res.status(200).json({
       message: "Login successful",
-      user: { id: user._id, userName: user.userName, role: "partner" },
+      user: publicUser(user, "partner"),
     });
   } catch (err) {
     res.status(400).send(err.message);

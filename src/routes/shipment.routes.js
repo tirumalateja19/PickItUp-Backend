@@ -25,6 +25,12 @@ shipmentRouter.post(
       if (!jobData) {
         return res.status(404).json({ message: "Job not found" });
       }
+      if (jobData.paymentStatus !== "paid") {
+        return res.status(400).json({
+          message:
+            "Payment is pending. Record the payment (unlock the job first if it is locked) before dispatching",
+        });
+      }
       if (
         !jobData.receiverName ||
         !jobData.receiverAddress ||

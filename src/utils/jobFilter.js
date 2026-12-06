@@ -1,12 +1,13 @@
-// The filter used by the dashboard job list, shared with the CSV export so
-// "export what you see" is always true. Reads: status, assignedToId,
-// fromDate, toDate, clientName.
+// The filter used by the dashboard job list, shared with the CSV export so both
+// read the same query. Reads: status, assignedToId, fromDate, toDate, clientName.
+// The dashboard list hides archived jobs; the CSV export asks for them too
+// (includeArchived) so the date range covers every job created in it.
 const escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-export const buildJobFilter = (query = {}) => {
+export const buildJobFilter = (query = {}, { includeArchived = false } = {}) => {
   const { status, assignedToId, fromDate, toDate, clientName } = query;
 
-  const filter = { isArchived: { $ne: true } };
+  const filter = includeArchived ? {} : { isArchived: { $ne: true } };
 
   if (status === "Open") {
     filter.status = { $in: ["Created", "Assigned", "PickedUp", "AtOffice"] };

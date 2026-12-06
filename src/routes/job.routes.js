@@ -146,6 +146,7 @@ const EXPORT_COLUMNS = [
   { header: "Network", value: (j) => j.networkName },
   { header: "Status", value: (j) => j.status },
   { header: "Locked", value: (j) => (j.locked ? "Yes" : "No") },
+  { header: "Archived", value: (j) => (j.isArchived ? "Yes" : "No") },
   { header: "Receiver Name", value: (j) => j.receiverName },
   { header: "Receiver Number", value: (j) => j.receiverNumber },
   { header: "Receiver Address", value: (j) => j.receiverAddress },
@@ -175,7 +176,10 @@ const EXPORT_COLUMNS = [
 //csv 
 jobRouter.get("/api/jobs/export/csv", userAuth, isAdmin, async (req, res) => {
   try {
-    const jobs = await Job.find(buildJobFilter(req.query))
+    // archived jobs are part of the export (the date range still applies)
+    const jobs = await Job.find(
+      buildJobFilter(req.query, { includeArchived: true }),
+    )
       .sort({ createdAt: -1 })
       .limit(MAX_EXPORT_ROWS)
       .lean();
@@ -496,14 +500,33 @@ jobRouter.patch("/api/jobs/:id/status", userAuth, isAdmin, async (req, res) => {
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return res.status(400).send("Invalid job");
     }
+    // Dispatching goes through the shipment route only: it needs a tracking ID and
+    // the payment to be recorded.
+    if (status === "Dispatched") {
+      return res.status(400).json({
+        message:
+          "Use the Shipment section to dispatch a job (tracking ID and payment are required)",
+      });
+    }
+    const existing = await Job.findById(id).select("status");
+    if (!existing) {
+      return res.status(400).json({ message: "Job not found" });
+    }
     const updateJob = await Job.findByIdAndUpdate(
       id,
       { status: status },
       { runValidators: true, returnDocument: "after" },
     );
-    if (!updateJob) {
-      return res.status(400).json({ message: "Job not found" });
-    }
+
+    createAuditLog({
+      jobId: id,
+      actorId: req.user.id,
+      actorRole: req.user.role,
+      actorName: req.user.userName,
+      action: "statusUpdated",
+      previousStatus: existing.status,
+      newStatus: updateJob.status,
+    });
 
     res.status(200).json({ message: "Status Updated", jobData: updateJob });
   } catch (error) {

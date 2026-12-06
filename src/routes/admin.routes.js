@@ -2,7 +2,6 @@ import { Router } from "express";
 import Admin from "../model/Admin.model.js";
 import Partner from "../model/Partner.model.js";
 import bcrypt from "bcrypt";
-import jwt from "jsonwebtoken";
 import userAuth from "../middleware/auth.middleware.js";
 import validateNewPassword from "../utils/validations.js";
 import mongoose from "mongoose";
@@ -10,6 +9,8 @@ import isAdmin from "../middleware/isAdmin.middleware.js";
 import createAuditLog from "../utils/createAuditLog.js";
 import AuditLog from "../model/AuditLog.model.js";
 import { Job } from "../model/Job.model.js";
+import { generateTemporaryPassword } from "../utils/password.js";
+import { setAuthCookie, publicUser } from "../utils/authCookie.js";
 
 const adminRouter = Router();
 
@@ -28,24 +29,11 @@ adminRouter.post("/api/admin/login", async (req, res) => {
       return res.status(401).send("Invalid credentials");
     }
 
-    const token = jwt.sign(
-      { id: user._id, userName: user.userName, role: "admin" },
-      process.env.JWT_SECRET,
-      { expiresIn: "1d" },
-    );
-
-    const isProduction = process.env.NODE_ENV === "production";
-
-    res.cookie("token", token, {
-      httpOnly: true,
-      secure: isProduction,
-      sameSite: isProduction ? "none" : "lax",
-      maxAge: 24 * 60 * 60 * 1000, // 1 day in ms
-    });
+    setAuthCookie(res, user, "admin");
 
     res.status(200).json({
       message: "Login successful",
-      user: { id: user._id, userName: user.userName, role: "admin" },
+      user: publicUser(user, "admin"),
     });
   } catch (err) {
     res.status(401).json({ message: err.message });
@@ -66,15 +54,43 @@ adminRouter.post(
       if (existing) {
         throw new Error("Partner already exists");
       }
-      const passwordHash = await bcrypt.hash(password, 10);
+      // The admin may type a temporary password; when left empty one is generated.
+      // Either way the partner must change it at first login.
+      let temporaryPassword = typeof password === "string" ? password.trim() : "";
+      if (temporaryPassword) {
+        validateNewPassword({ body: { password: temporaryPassword } });
+      } else {
+        temporaryPassword = generateTemporaryPassword();
+      }
+      const passwordHash = await bcrypt.hash(temporaryPassword, 10);
       const partner = new Partner({
         userName: userName,
         password: passwordHash,
         contactNumber: contactNumber,
         availableStatus: availableStatus,
+        mustChangePassword: true,
       });
       await partner.save();
-      res.status(201).json({ message: "Partner Created", partner });
+      createAuditLog({
+        actorId: req.user.id,
+        actorRole: req.user.role,
+        actorName: req.user.userName,
+        action: "partnerCreated",
+        newStatus: "active",
+      });
+      // shown to the admin once; never stored in plain text
+      res.set("Cache-Control", "no-store");
+      res.status(201).json({
+        message:
+          "Partner created. Share the temporary password; they must change it at first login",
+        partner: {
+          _id: partner._id,
+          userName: partner.userName,
+          contactNumber: partner.contactNumber,
+          availableStatus: partner.availableStatus,
+        },
+        temporaryPassword,
+      });
     } catch (err) {
       if (err.code === 11000) {
         return res
@@ -100,11 +116,13 @@ adminRouter.post(
       if (existing) {
         throw new Error("Admin already exists");
       }
+      validateNewPassword(req);
       const passwordHash = await bcrypt.hash(password, 10);
       const admin = new Admin({
         userName: userName,
         password: passwordHash,
         contactNumber: contactNumber,
+        mustChangePassword: true,
       });
       await admin.save();
       res.status(201).json({ message: "Admin created" });
@@ -193,6 +211,50 @@ adminRouter.patch(
       });
 
       res.status(200).json({ message: "Partner deactivated", partner });
+    } catch (err) {
+      res
+        .status(500)
+        .json({ message: "Something went wrong", error: err.message });
+    }
+  },
+);
+
+//reset-partner-password: the admin gets a temporary password (shown once) and tells the partner
+adminRouter.post(
+  "/api/admin/partners/:id/reset-password",
+  userAuth,
+  isAdmin,
+  async (req, res) => {
+    try {
+      const { id } = req.params;
+
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        return res.status(400).json({ message: "Invalid partner id" });
+      }
+      const partner = await Partner.findById(id);
+      if (!partner) {
+        return res.status(404).json({ message: "Partner not found" });
+      }
+
+      const temporaryPassword = generateTemporaryPassword();
+      partner.password = await bcrypt.hash(temporaryPassword, 10);
+      partner.mustChangePassword = true;
+      partner.passwordChangedAt = new Date(); // signs the partner out everywhere
+      await partner.save();
+
+      createAuditLog({
+        actorId: req.user.id,
+        actorRole: req.user.role,
+        actorName: req.user.userName,
+        action: "partnerPasswordReset",
+      });
+
+      res.set("Cache-Control", "no-store");
+      res.status(200).json({
+        message:
+          "Temporary password set. Share it with the partner; they must change it at next login",
+        temporaryPassword,
+      });
     } catch (err) {
       res
         .status(500)

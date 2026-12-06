@@ -24,6 +24,13 @@ const adminSchema = new mongoose.Schema(
       required: true,
       maxLength: 10,
     },
+    // true while the person is still using a temporary password given by an admin
+    mustChangePassword: {
+      type: Boolean,
+      default: false,
+    },
+    // set whenever the password changes; tokens issued before it stop working
+    passwordChangedAt: Date,
   },
   { timestamps: true },
 );

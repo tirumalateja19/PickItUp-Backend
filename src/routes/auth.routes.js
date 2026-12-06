@@ -4,6 +4,7 @@ import Admin from "../model/Admin.model.js";
 import Partner from "../model/Partner.model.js";
 import validateNewPassword from "../utils/validations.js";
 import bcrypt from "bcrypt";
+import { clearAuthCookie, setAuthCookie } from "../utils/authCookie.js";
 const authRouter = Router();
 
 //password change
@@ -24,9 +25,18 @@ authRouter.patch("/api/auth/change-password", userAuth, async (req, res) => {
     if (!isOldPasswordValid) {
       return res.status(401).json({ message: "Old password is incorrect" });
     }
+    if (password === oldPassword) {
+      return res
+        .status(400)
+        .json({ message: "New password must be different from the old one" });
+    }
     validateNewPassword(req);
     user.password = await bcrypt.hash(password, 10);
+    user.passwordChangedAt = new Date(); // other sessions are signed out
+    user.mustChangePassword = false;
     await user.save();
+    // older sessions are now invalid; give this browser a fresh token
+    setAuthCookie(res, user, req.user.role);
     res.status(200).json({ message: "Password changed successfully" });
   } catch (error) {
     res
@@ -36,12 +46,8 @@ authRouter.patch("/api/auth/change-password", userAuth, async (req, res) => {
 });
 
 //logout
-authRouter.post("/api/auth/logout", userAuth, (req, res) => {
-  res.clearCookie("token", {
-    httpOnly: true,
-    secure: true,
-    sameSite: "None",
-  });
+authRouter.post("/api/auth/logout", (req, res) => {
+  clearAuthCookie(res);
   res.send("Logout successful");
 });
 

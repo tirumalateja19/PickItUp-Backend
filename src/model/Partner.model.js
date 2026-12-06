@@ -33,6 +33,13 @@ const partnerSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    // true while the person is still using a temporary password given by an admin
+    mustChangePassword: {
+      type: Boolean,
+      default: false,
+    },
+    // set whenever the password changes; tokens issued before it stop working
+    passwordChangedAt: Date,
   },
   { timestamps: true },
 );
