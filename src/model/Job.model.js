@@ -190,4 +190,8 @@ const jobs = new mongoose.Schema(
   },
 );
 
+// The customers pages group jobs by client number, and partners only see their own.
+jobs.index({ clientNumber: 1, createdAt: -1 });
+jobs.index({ assignedToId: 1, createdAt: -1 });
+
 export const Job = mongoose.model("Job", jobs);
