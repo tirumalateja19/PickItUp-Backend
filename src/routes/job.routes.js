@@ -537,12 +537,17 @@ jobRouter.patch("/api/jobs/:id/status", userAuth, isAdmin, async (req, res) => {
 });
 
 //lock-job
+const LOCK_REASONS = ["review", "dispatched", "dispute", "mismatch"];
+
 jobRouter.patch("/api/jobs/:id/lock", userAuth, isAdmin, async (req, res) => {
   try {
     const id = req.params.id;
     const { lockedReason } = req.body;
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return res.status(400).send("Invalid");
+    }
+    if (!LOCK_REASONS.includes(lockedReason)) {
+      return res.status(400).json({ message: "Pick a valid lock reason" });
     }
     const jobData = await Job.findById(id);
     if (!jobData) {
@@ -553,6 +558,19 @@ jobRouter.patch("/api/jobs/:id/lock", userAuth, isAdmin, async (req, res) => {
     }
     if (jobData.locked) {
       return res.status(200).json({ message: "Job's already locked", jobData });
+    }
+    // A job can only be locked as "dispatched" once its AWB (tracking ID) is recorded.
+    if (lockedReason === "dispatched") {
+      const hasAwb = await Shipment.exists({
+        jobId: id,
+        trackingId: { $nin: [null, ""] },
+      });
+      if (!hasAwb) {
+        return res.status(400).json({
+          message:
+            "Record the AWB (tracking ID) in the Shipment section before locking as dispatched",
+        });
+      }
     }
     const lockedJob = await Job.findByIdAndUpdate(
       id,

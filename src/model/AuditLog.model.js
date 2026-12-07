@@ -46,6 +46,8 @@ const auditLogSchema = new mongoose.Schema(
           "partnerActivated",
           "partnerCreated",
           "partnerPasswordReset",
+          "partnerDeleted",
+          "networkChanged",
         ],
         message: "{VALUE} is not a valid action",
       },

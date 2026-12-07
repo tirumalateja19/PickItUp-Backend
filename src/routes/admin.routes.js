@@ -263,6 +263,55 @@ adminRouter.post(
   },
 );
 
+//delete partner. Jobs keep the partner's name for history, so a partner with open
+//jobs cannot be deleted until those are reassigned or finished.
+adminRouter.delete(
+  "/api/admin/partners/:id",
+  userAuth,
+  isAdmin,
+  async (req, res) => {
+    try {
+      const { id } = req.params;
+
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        return res.status(400).json({ message: "Invalid partner id" });
+      }
+      const partner = await Partner.findById(id);
+      if (!partner) {
+        return res.status(404).json({ message: "Partner not found" });
+      }
+
+      const openJobs = await Job.countDocuments({
+        assignedToId: partner._id,
+        isArchived: { $ne: true },
+        status: { $in: ["Created", "Assigned", "PickedUp", "AtOffice"] },
+      });
+      if (openJobs > 0) {
+        return res.status(409).json({
+          message: `${partner.userName} still has ${openJobs} open ${
+            openJobs === 1 ? "job" : "jobs"
+          }. Reassign or finish them first.`,
+        });
+      }
+
+      await Partner.deleteOne({ _id: partner._id });
+
+      createAuditLog({
+        actorId: req.user.id,
+        actorRole: req.user.role,
+        actorName: req.user.userName,
+        action: "partnerDeleted",
+      });
+
+      res.status(200).json({ message: "Partner deleted" });
+    } catch (err) {
+      res
+        .status(500)
+        .json({ message: "Something went wrong", error: err.message });
+    }
+  },
+);
+
 //activate partner
 adminRouter.patch(
   "/api/admin/partners/:id/activate",

@@ -42,27 +42,50 @@ shipmentRouter.post(
           .status(400)
           .json({ message: "Please add receiver details before proceeding" });
       }
-      const networkName = (
-        jobData.networkName || bodyNetworkName
-      )?.toUpperCase();
+      // The network chosen when the job was created is used, unless the admin picks a
+      // different one at the last moment (the "Change" button next to the shipment).
+      const requestedNetwork =
+        typeof bodyNetworkName === "string" ? bodyNetworkName.trim() : "";
+      if (requestedNetwork.length > 30) {
+        return res.status(400).json({ message: "Network name is too long" });
+      }
+      const chosenNetwork = requestedNetwork || jobData.networkName;
 
-      if (!networkName) {
+      if (!chosenNetwork) {
         return res.status(400).json({ message: "Network name is required" });
       }
-      if (!trackingId) {
+      if (!trackingId || !String(trackingId).trim()) {
         return res.status(400).json({ message: "Tracking ID is required" });
       }
+      const networkName = chosenNetwork.toUpperCase();
+      const networkChanged =
+        Boolean(jobData.networkName) &&
+        Boolean(requestedNetwork) &&
+        requestedNetwork.toUpperCase() !== jobData.networkName.toUpperCase();
 
       const shipment = await Shipment.create({
         jobId: id,
         networkName,
-        trackingId,
+        trackingId: String(trackingId).trim(),
       });
 
       await Job.findByIdAndUpdate(id, {
         status: "Dispatched",
         dispatchedAt: new Date(),
+        // keep the job in step with the shipment
+        ...(requestedNetwork && { networkName: requestedNetwork }),
       });
+      if (networkChanged) {
+        createAuditLog({
+          jobId: id,
+          actorId: req.user.id,
+          actorRole: req.user.role,
+          actorName: req.user.userName,
+          action: "networkChanged",
+          previousStatus: jobData.networkName,
+          newStatus: requestedNetwork,
+        });
+      }
       createAuditLog({
         jobId: id,
         actorId: req.user.id,
