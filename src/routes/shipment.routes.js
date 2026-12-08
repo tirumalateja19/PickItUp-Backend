@@ -5,6 +5,12 @@ import { Job } from "../model/Job.model.js";
 import mongoose from "mongoose";
 import { Shipment } from "../model/Shipment.model.js";
 import createAuditLog from "../utils/createAuditLog.js";
+import pdfQueue from "../queues/pdfQueue.js";
+import { schedulePhotoPurge } from "../utils/photoRetention.js";
+import {
+  hasReceiverDetails,
+  RECEIVER_REQUIRED_MESSAGE,
+} from "../utils/receiver.js";
 const shipmentRouter = Router();
 
 //shipment
@@ -31,16 +37,8 @@ shipmentRouter.post(
             "Payment is pending. Record the payment (unlock the job first if it is locked) before dispatching",
         });
       }
-      if (
-        !jobData.receiverName ||
-        !jobData.receiverAddress ||
-        !jobData.receiverNumber ||
-        !jobData.receiverCity ||
-        !jobData.receiverZipCode
-      ) {
-        return res
-          .status(400)
-          .json({ message: "Please add receiver details before proceeding" });
+      if (!(await hasReceiverDetails(jobData))) {
+        return res.status(400).json({ message: RECEIVER_REQUIRED_MESSAGE });
       }
       // The network chosen when the job was created is used, unless the admin picks a
       // different one at the last moment (the "Change" button next to the shipment).
@@ -75,6 +73,8 @@ shipmentRouter.post(
         // keep the job in step with the shipment
         ...(requestedNetwork && { networkName: requestedNetwork }),
       });
+      // the photos are deleted from Cloudinary a few days from now (the POD keeps them)
+      schedulePhotoPurge(pdfQueue, id);
       if (networkChanged) {
         createAuditLog({
           jobId: id,

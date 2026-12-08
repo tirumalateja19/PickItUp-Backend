@@ -10,6 +10,8 @@ import { Job } from "../model/Job.model.js";
 import { JobItem } from "../model/JobItem.model.js";
 import { JobPhoto } from "../model/JobPhoto.model.js";
 import createAuditLog from "../utils/createAuditLog.js";
+import { receiverForSlip } from "../utils/receiver.js";
+import { PURGE_JOB_NAME, purgeJobPhotos } from "../utils/photoRetention.js";
 import {
   buildPodFileName,
   uploadPodPdf,
@@ -39,6 +41,7 @@ const PHOTO_LABELS = {
   packed_box: "Packed Box",
   item_evidence: "Item Evidence",
   payment_proof: "UPI Payment Proof",
+  receiver_details: "Receiver Details",
 };
 
 // Items belong to a box by packageId; old/orphaned items fall into Box 1
@@ -139,11 +142,24 @@ const launchBrowser = async () => {
 const pdfWorker = new Worker(
   "pdf-generation",
   async (job) => {
+    if (job.name === PURGE_JOB_NAME) {
+      const result = await purgeJobPhotos(job.data.jobId);
+      console.log(`[pdfWorker] photo cleanup for job ${job.data.jobId}:`, result);
+      return;
+    }
+
     if (job.name === "generate-pod-slip") {
       const { jobId, generatedById, generatedByUsername, actorRole } = job.data;
 
       const jobData = await Job.findById(jobId);
       if (!jobData) throw new Error("Job not found");
+
+      // the photos are gone, so a new slip would lose its photo pages
+      if (jobData.photosPurgedAt) {
+        await Job.findByIdAndUpdate(jobId, { podSlipStatus: "unchanged" });
+        console.log(`[pdfWorker] Photos already removed for job ${jobId}, keeping the slip`);
+        return;
+      }
 
       const items = await JobItem.find({ jobId }).sort({ createdAt: 1 });
       const allPhotos = await JobPhoto.find({ jobId }).sort({ createdAt: 1 });
@@ -152,8 +168,18 @@ const pdfWorker = new Worker(
         jobData.paymentStatus === "paid" && jobData.paymentMethod === "upi";
 
       // the UPI proof only goes in the PDF when the job is actually paid by UPI
-      const photos = allPhotos.filter(
-        (p) => p.label !== "payment_proof" || isUpiPaid,
+      // the receiver-details photo goes first, right after the slip
+      const photos = allPhotos
+        .filter((p) => p.label !== "payment_proof" || isUpiPaid)
+        .sort(
+          (a, b) =>
+            (b.label === "receiver_details") - (a.label === "receiver_details"),
+        );
+
+      // The receiver form is optional. Without it, the slip points to the photo page.
+      const receiver = receiverForSlip(
+        jobData,
+        photos.some((p) => p.label === "receiver_details"),
       );
 
       const paymentLabel =
@@ -232,11 +258,7 @@ const pdfWorker = new Worker(
           senderAddress: jobData.clientAddress,
           senderCity: jobData.clientCity,
           senderPhone: jobData.clientNumber,
-          receiverName: jobData.receiverName,
-          receiverAddress: jobData.receiverAddress,
-          receiverCity: jobData.receiverCity,
-          receiverZipCode: jobData.receiverZipCode,
-          receiverPhone: jobData.receiverNumber,
+          ...receiver,
           boxSections,
           packagesRows,
           totalWeight,

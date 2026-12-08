@@ -16,6 +16,7 @@ const jobPhoto = new mongoose.Schema(
           "packed_box",
           "item_evidence",
           "payment_proof",
+          "receiver_details",
         ],
         message: "{VALUE} is not a valid label",
       },

@@ -10,6 +10,10 @@ import pdfQueue from "../queues/pdfQueue.js";
 import createAuditLog from "../utils/createAuditLog.js";
 import { PodSlip } from "../model/PodSlip.model.js";
 import cloudinary from "../config/cloudinary.js";
+import {
+  hasReceiverDetails,
+  RECEIVER_REQUIRED_MESSAGE,
+} from "../utils/receiver.js";
 import { calcBox, calcTotals, MAX_PACKAGES } from "../utils/weight.js";
 import { normalizeItemName } from "../utils/normalizeItemName.js";
 const pickupRouter = Router();
@@ -215,6 +219,11 @@ pickupRouter.post(
           .status(403)
           .json({ message: "Job is locked, cannot upload photos" });
       }
+      if (job.photosPurgedAt) {
+        return res.status(403).json({
+          message: "Photos were removed after dispatch, cannot upload photos",
+        });
+      }
 
       if (!req.file) {
         return res.status(400).json({ message: "No file uploaded" });
@@ -227,6 +236,7 @@ pickupRouter.post(
         "packed_box",
         "item_evidence",
         "payment_proof",
+        "receiver_details",
       ];
       if (!validLabels.includes(label)) {
         return res.status(400).json({ message: "Invalid label" });
@@ -417,16 +427,14 @@ pickupRouter.post(
       if (!jobData) {
         return res.status(404).json({ message: "Job not found" });
       }
-      if (
-        !jobData.receiverName ||
-        !jobData.receiverAddress ||
-        !jobData.receiverNumber ||
-        !jobData.receiverCity ||
-        !jobData.receiverZipCode
-      ) {
-        return res
-          .status(400)
-          .json({ message: "Please add receiver details before proceeding" });
+      if (jobData.photosPurgedAt) {
+        return res.status(400).json({
+          message:
+            "The photos were removed after dispatch, so the POD slip can no longer be regenerated",
+        });
+      }
+      if (!(await hasReceiverDetails(jobData))) {
+        return res.status(400).json({ message: RECEIVER_REQUIRED_MESSAGE });
       }
 
       await Job.findByIdAndUpdate(id, {

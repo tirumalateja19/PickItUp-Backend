@@ -155,6 +155,11 @@ const jobs = new mongoose.Schema(
       enum: ["review", "dispatched", "dispute", "mismatch"],
       default: null,
     },
+    // set when the job's photos were deleted from Cloudinary after dispatch
+    photosPurgedAt: {
+      type: Date,
+      default: null,
+    },
     unlockedBy: {
       type: mongoose.Schema.Types.ObjectId,
       default: null,

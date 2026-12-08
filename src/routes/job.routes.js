@@ -13,6 +13,10 @@ import pdfQueue from "../queues/pdfQueue.js";
 const jobRouter = Router();
 import { buildJobFilter } from "../utils/jobFilter.js";
 import { toCsv, formatDateTime } from "../utils/csv.js";
+import {
+  hasReceiverDetails,
+  RECEIVER_REQUIRED_MESSAGE,
+} from "../utils/receiver.js";
 
 //create new-job
 jobRouter.post("/api/jobs/new-job", userAuth, isAdmin, async (req, res) => {
@@ -696,16 +700,15 @@ jobRouter.post("/api/jobs/:id/submit", userAuth, isAdmin, async (req, res) => {
     if (!jobData) {
       return res.status(404).json({ message: "Job not found" });
     }
-    if (
-      !jobData.receiverName ||
-      !jobData.receiverAddress ||
-      !jobData.receiverNumber ||
-      !jobData.receiverCity ||
-      !jobData.receiverZipCode
-    ) {
-      return res
-        .status(400)
-        .json({ message: "Please add receiver details before proceeding" });
+    // the photos were deleted after dispatch: a new slip would lose its photo pages
+    if (jobData.photosPurgedAt) {
+      return res.status(400).json({
+        message:
+          "The photos were removed after dispatch, so the POD slip can no longer be regenerated",
+      });
+    }
+    if (!(await hasReceiverDetails(jobData))) {
+      return res.status(400).json({ message: RECEIVER_REQUIRED_MESSAGE });
     }
 
     await Job.findByIdAndUpdate(id, {
