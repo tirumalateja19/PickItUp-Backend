@@ -14,6 +14,10 @@ export const retentionDays = () => {
 
 export const PURGE_JOB_NAME = "purge-dispatched-photos";
 
+// Even with PHOTO_RETENTION_DAYS=0 the cleanup waits a little, so the slip that is
+// refreshed at dispatch (tracking details) has finished using the photos first.
+const MIN_DELAY_MS = 10 * 60 * 1000;
+
 // Queued when a job is dispatched. BullMQ keeps delayed jobs in Redis, so the purge
 // still runs after a restart. Never blocks the dispatch if the queue is down.
 export const schedulePhotoPurge = async (queue, jobId) => {
@@ -22,7 +26,10 @@ export const schedulePhotoPurge = async (queue, jobId) => {
       PURGE_JOB_NAME,
       { jobId: String(jobId) },
       {
-        delay: Math.round(retentionDays() * 24 * 60 * 60 * 1000),
+        delay: Math.max(
+          Math.round(retentionDays() * 24 * 60 * 60 * 1000),
+          MIN_DELAY_MS,
+        ),
         jobId: `purge-photos-${jobId}`,
         removeOnComplete: true,
         removeOnFail: 50,
@@ -43,6 +50,9 @@ export const purgeJobPhotos = async (jobId) => {
   if (!job) return { skipped: "job not found" };
   if (job.photosPurgedAt) return { skipped: "already purged" };
   if (job.status !== "Dispatched") return { skipped: "job is not dispatched" };
+  if (job.podSlipStatus === "pending") {
+    throw new Error("The POD slip is still being generated, try again later");
+  }
 
   const podSlip = await PodSlip.findOne({ jobId });
   if (!podSlip?.pdfUrl) return { skipped: "no POD slip to keep" };

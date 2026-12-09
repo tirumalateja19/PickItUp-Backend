@@ -12,6 +12,7 @@ import "./workers/pdfWorker.js"; // just importing starts it listening
 import shipmentRouter from "./routes/shipment.routes.js";
 import customerRouter from "./routes/customer.routes.js";
 import summaryRouter from "./routes/summary.routes.js";
+import questionRouter from "./routes/question.routes.js";
 const app = express();
 const PORT = process.env.PORT || 5000;
 
@@ -35,6 +36,7 @@ app.use("/", pickupRouter);
 app.use("/", shipmentRouter);
 app.use("/", customerRouter);
 app.use("/", summaryRouter);
+app.use("/", questionRouter);
 
 app.use((err, req, res, next) => {
   console.error(err.stack);

@@ -266,21 +266,24 @@
       margin: 20px 0 8px;
     }
 
+    /* One photo per sheet, centred and scaled to fit, with no caption (these get printed) */
     .photo-page {
-      text-align: center;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 1100px;
+      min-height: 0;
+      padding: 20px;
+      box-sizing: border-box;
+      page-break-after: always;
+      break-after: page;
+      page-break-inside: avoid;
     }
 
     .photo-page img {
       max-width: 100%;
-      max-height: 850px;
-      border: 1px solid #1d3f8b;
-      margin-top: 20px;
-    }
-
-    .photo-caption {
-      margin-top: 12px;
-      font-size: 14px;
-      font-weight: bold;
+      max-height: 1050px;
+      object-fit: contain;
     }
 
     .summary-box {
@@ -363,6 +366,7 @@
       <div class="inv-header-right">
         <div class="inv-document-title">Airway Bill</div>
         <div style="font-size:12px; color:#94a3b8; margin-top:2px;">Ref: <b>{{referenceNo}}</b></div>
+        {{trackingHeader}}
       </div>
     </div>
 
@@ -449,6 +453,7 @@
   =========================================== -->
   <div class="pod-page">
     <div class="pod-header">POD SLIP — JOB REF: {{jobId}}</div>
+    {{trackingPod}}
 
     <div class="pod-section-title">Sender (Consignor)</div>
     <table>

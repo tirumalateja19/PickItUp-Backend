@@ -2,6 +2,7 @@ import { Router } from "express";
 import mongoose from "mongoose";
 import userAuth from "../middleware/auth.middleware.js";
 import { Job } from "../model/Job.model.js";
+import { Question } from "../model/Question.model.js";
 import { startOfDayInTz, dateInTz } from "../utils/businessTime.js";
 
 const summaryRouter = Router();
@@ -21,7 +22,7 @@ summaryRouter.get("/api/summary", userAuth, async (req, res) => {
     };
     const tz = process.env.BUSINESS_TZ || "UTC";
 
-    const [statusRows, createdToday, awaitingPayment, recent] =
+    const [statusRows, createdToday, awaitingPayment, recent, questions] =
       await Promise.all([
         Job.aggregate([
           { $match: base },
@@ -44,6 +45,15 @@ summaryRouter.get("/api/summary", userAuth, async (req, res) => {
           .limit(5)
           .select("clientName clientCity status createdAt assignedTo")
           .lean(),
+        // admin: questions waiting for a reply; partner: replies waiting for them
+        Question.countDocuments(
+          isAdmin
+            ? { status: "open" }
+            : {
+                partnerId: new mongoose.Types.ObjectId(req.user.id),
+                status: "answered",
+              },
+        ),
       ]);
 
     const byStatus = {
@@ -65,6 +75,7 @@ summaryRouter.get("/api/summary", userAuth, async (req, res) => {
       byStatus,
       open: OPEN_STATUSES.reduce((total, s) => total + byStatus[s], 0),
       awaitingPayment,
+      questions,
       recent: recent.map((j) => ({
         _id: j._id,
         clientName: j.clientName,

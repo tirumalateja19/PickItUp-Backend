@@ -73,6 +73,35 @@ shipmentRouter.post(
         // keep the job in step with the shipment
         ...(requestedNetwork && { networkName: requestedNetwork }),
       });
+      // The POD slip is rebuilt to include the network and tracking ID. The admin is
+      // recorded as the one who last generated it, while the pickup person printed on
+      // the slip stays the assigned partner.
+      let podRefreshQueued = false;
+      if (jobData.podSlipGenerated && !jobData.photosPurgedAt) {
+        try {
+          await Job.findByIdAndUpdate(id, { podSlipStatus: "pending" });
+          await pdfQueue.add(
+            "generate-pod-slip",
+            {
+              jobId: id,
+              generatedById: req.user.id,
+              generatedByUsername: req.user.userName,
+              actorRole: req.user.role,
+              pickupName: jobData.assignedTo || req.user.userName,
+              pickupId: jobData.assignedToId || req.user.id,
+            },
+            {
+              jobId: `pod-slip-${id}`,
+              removeOnComplete: true,
+              removeOnFail: true,
+            },
+          );
+          podRefreshQueued = true;
+        } catch (err) {
+          console.error(`Could not queue the POD refresh for job ${id}:`, err.message);
+        }
+      }
+
       // the photos are deleted from Cloudinary a few days from now (the POD keeps them)
       schedulePhotoPurge(pdfQueue, id);
       if (networkChanged) {
@@ -95,13 +124,45 @@ shipmentRouter.post(
         previousStatus: jobData.status,
         newStatus: "dispatched",
       });
-      res
-        .status(201)
-        .json({ message: "Shipment recorded, job dispatched", shipment });
+      res.status(201).json({
+        message: "Shipment recorded, job dispatched",
+        shipment,
+        podRefreshQueued,
+      });
     } catch (error) {
       res
         .status(400)
         .json({ message: "Something went wrong", error: error.message });
+    }
+  },
+);
+
+//the shipment (network and tracking ID) of a dispatched job
+shipmentRouter.get(
+  "/api/jobs/:id/shipment",
+  userAuth,
+  isAdmin,
+  async (req, res) => {
+    try {
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        return res.status(400).json({ message: "Invalid job id" });
+      }
+      const shipment = await Shipment.findOne({ jobId: id }).sort({
+        createdAt: -1,
+      });
+      res.status(200).json({
+        message: "Fetched Successfully",
+        shipment: shipment
+          ? {
+              networkName: shipment.networkName,
+              trackingId: shipment.trackingId,
+              createdAt: shipment.createdAt,
+            }
+          : null,
+      });
+    } catch (error) {
+      res.status(500).json({ message: "Could not load the shipment" });
     }
   },
 );
